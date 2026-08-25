@@ -1,0 +1,38 @@
+# Source documents — kept locally, NOT pushed to the public repo by default.
+# The pitch deck and feature doc are pre-submission competition material.
+# Remove this line if you want them versioned publicly.
+docs/source/
+
+# Node
+node_modules/
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Local uploads / scratch
+/uploads/
+/tmp/
