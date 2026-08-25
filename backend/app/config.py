@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     ollama_chat_model: str = "hf.co/unsloth/gemma-4-E4B-it-qat-GGUF:UD-Q4_K_XL"
     ollama_embed_model: str = "nomic-embed-text:latest"
     ollama_timeout_seconds: float = 90.0
+    #: Hold both models in VRAM between calls. They co-reside on a 10GB card,
+    #: so this removes reload latency without causing eviction.
+    ollama_keep_alive: str = "30m"
     # Demo safety switch: false forces the deterministic rule classifier everywhere.
     ai_enabled: bool = True
 
@@ -35,15 +38,24 @@ class Settings(BaseSettings):
     upload_dir: str = "var/uploads"
 
     # --- Domain tuning (see docs/00-ARCHITECTURE-PLAN.md) ---
-    # Clustering: reports within this radius and window are candidates to merge.
+    # Clustering gate: geography, time and category compatibility. These three
+    # are exact and are what actually decide whether two reports merge.
     cluster_radius_metres: int = 120
     cluster_window_hours: int = 72
-    # Cosine similarity floor for two reports to be considered the same problem.
-    cluster_similarity_threshold: float = 0.72
-    # Near-duplicate interception at intake is deliberately tighter than clustering:
-    # we only interrupt the citizen when we are confident.
+    # Near-duplicate interception at intake is deliberately tighter than
+    # clustering: we only interrupt the citizen when we are confident.
     duplicate_radius_metres: int = 60
-    duplicate_similarity_threshold: float = 0.80
+    duplicate_window_hours: int = 336  # 14 days - an unfixed pothole stays reportable
+    #
+    # Embedding similarity is a RANKING signal, never a gate. Measured on
+    # nomic-embed-text with the `clustering:` prefix over hand-labelled civic
+    # report pairs: genuinely-same problems scored 0.724-0.87 (avg 0.805) while
+    # unrelated pairs reached 0.714 (avg 0.667). A ~0.01 margin cannot carry a
+    # merge decision, so geography + time + category decide, and similarity only
+    # orders the candidates and colours the confidence shown to staff.
+    embedding_prefix: str = "clustering: "
+    embedding_similarity_strong: float = 0.78
+    embedding_similarity_weak: float = 0.70
     # Graph traversal bounds. Both are required for termination on cyclic topology.
     graph_max_hops: int = 4
     graph_min_weight: float = 0.05

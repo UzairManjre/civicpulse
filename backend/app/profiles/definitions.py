@@ -22,7 +22,9 @@ _CIVIC_STATUSES = [
     StatusDef(key=IssueStatus.ACKNOWLEDGED, label="Acknowledged", is_open=True),
     StatusDef(key=IssueStatus.ASSIGNED, label="Assigned", is_open=True),
     StatusDef(key=IssueStatus.IN_PROGRESS, label="In progress", is_open=True),
-    StatusDef(key=IssueStatus.RESOLVED, label="Resolved - awaiting your confirmation", is_open=False),
+    StatusDef(
+        key=IssueStatus.RESOLVED, label="Resolved - awaiting your confirmation", is_open=False
+    ),
     StatusDef(key=IssueStatus.VERIFIED, label="Verified & closed", is_open=False),
     StatusDef(key=IssueStatus.REOPENED, label="Reopened", is_open=True),
 ]
@@ -60,7 +62,18 @@ URBAN_WARD = DomainProfileDef(
         CategoryDef(
             key="waterlogging",
             label="Waterlogging",
-            keywords=["waterlog", "flood", "stagnant", "water standing", "puddle", "bharai"],
+            keywords=[
+                "waterlog",
+                "flood",
+                "stagnant",
+                "standing water",
+                "water standing",
+                "water is standing",
+                "knee deep",
+                "water collects",
+                "puddle",
+                "bharai",
+            ],
             default_severity=Severity.HIGH,
             department="WATER",
             snaps_to=["drain", "road_segment", "junction"],
@@ -291,7 +304,9 @@ CAMPUS = DomainProfileDef(
         NodeTypeDef(key="junction", label="Service riser", criticality=0.75),
     ],
     departments=[
-        DepartmentDef(code="ELEC", name="Electrical Maintenance", categories=["power_outage", "hvac"]),
+        DepartmentDef(
+            code="ELEC", name="Electrical Maintenance", categories=["power_outage", "hvac"]
+        ),
         DepartmentDef(code="CIVIL", name="Civil Maintenance", categories=["plumbing", "furniture"]),
         DepartmentDef(code="IT", name="IT Services", categories=["network"]),
         DepartmentDef(code="HK", name="Housekeeping", categories=["cleanliness"]),
