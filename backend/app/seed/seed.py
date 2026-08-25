@@ -33,14 +33,17 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db.enums import (
     ActorType,
+    AITaskType,
     Channel,
     ClassifiedBy,
     IssueStatus,
+    RootCauseVerdict,
     Severity,
     UserRole,
     Visibility,
 )
 from app.db.models import (
+    AIResult,
     Department,
     DomainProfile,
     InfraEdge,
@@ -307,7 +310,7 @@ def seed_reports(
     departments: dict[str, Department],
     citizens: list[User],
     roads: dict[str, object],
-) -> None:
+) -> dict[str, uuid.UUID]:
     """Create issues and their evidence.
 
     Reports sharing an authored group become one issue; ungrouped reports each
@@ -331,6 +334,7 @@ def seed_reports(
 
     batches = list(grouped.values()) + [[s] for s in singles]
     issue_seq, report_seq = 0, 0
+    issue_by_group: dict[str, uuid.UUID] = {}
 
     for batch in batches:
         first = min(batch, key=lambda s: -s.days_ago)
@@ -367,6 +371,8 @@ def seed_reports(
         )
         db.add(issue)
         db.flush()
+        if first.group:
+            issue_by_group[first.group] = issue.id
 
         db.add(
             TimelineEvent(
@@ -438,6 +444,73 @@ def seed_reports(
 
     db.commit()
     log.info("Seeded %d issues from %d reports", issue_seq, report_seq)
+    return issue_by_group
+
+
+def seed_root_causes(db: Session, issue_by_group: dict[str, uuid.UUID], reviewer: User) -> None:
+    """Attach hypotheses, and sign off the one the demo needs already decided."""
+    for spec in content.ROOT_CAUSES:
+        issue_id = issue_by_group.get(spec.group)
+        if issue_id is None:
+            continue
+        node_id = db.execute(select(InfraNode.id).where(InfraNode.name == spec.node_name)).scalar()
+        if node_id is None:
+            log.warning("Root cause node %s not found", spec.node_name)
+            continue
+
+        issue = db.get(Issue, issue_id)
+        issue.root_cause_summary = spec.summary
+        issue.root_cause_explanation = spec.explanation
+        issue.root_cause_confidence = spec.confidence
+        issue.root_cause_verdict = RootCauseVerdict(spec.verdict)
+        if spec.verdict == "confirmed":
+            issue.root_cause_node_id = node_id
+            issue.root_cause_reviewed_by_id = reviewer.id
+
+        db.add(
+            AIResult(
+                task_type=AITaskType.ROOT_CAUSE,
+                model=settings.ollama_chat_model,
+                prompt_version="v1",
+                subject_type="issue",
+                subject_id=issue.id,
+                input_summary=f"{issue.report_count} reports clustered at {issue.title}",
+                output={"summary": spec.summary, "implicated_node": spec.node_name},
+                confidence=spec.confidence,
+                explanation=spec.explanation,
+                used_model=True,
+                human_verdict=RootCauseVerdict(spec.verdict),
+                approved_by_id=reviewer.id if spec.verdict == "confirmed" else None,
+                created_at=now(),
+            )
+        )
+        db.add(
+            TimelineEvent(
+                subject_type="issue",
+                subject_id=issue.id,
+                actor_type=ActorType.AI,
+                verb="root_cause.proposed",
+                summary=spec.summary,
+                payload={"confidence": spec.confidence, "node": spec.node_name},
+                visibility=Visibility.INTERNAL,
+                created_at=now(),
+            )
+        )
+        if spec.verdict == "confirmed":
+            db.add(
+                TimelineEvent(
+                    subject_type="issue",
+                    subject_id=issue.id,
+                    actor_type=ActorType.USER,
+                    actor_id=reviewer.id,
+                    verb="root_cause.confirmed",
+                    summary=f"Confirmed: {spec.summary}",
+                    visibility=Visibility.INTERNAL,
+                    created_at=now(),
+                )
+            )
+    db.commit()
+    log.info("Seeded %d root cause hypotheses", len(content.ROOT_CAUSES))
 
 
 def _title_for(batch: list[content.ReportSpec], category_label: str) -> str:
@@ -531,11 +604,12 @@ def main() -> int:
         profile = seed_profiles(db, args.profile)
         ward = seed_ward(db)
         departments = seed_departments(db, profile)
-        _, citizens = seed_users(db, ward, departments)
+        staff, citizens = seed_users(db, ward, departments)
         seed_graph(db, ward, refresh_osm=args.refresh_osm)
         roads = _road_geometries(db)
         seed_projects(db, ward, departments, roads)
-        seed_reports(db, ward, profile, departments, citizens, roads)
+        groups = seed_reports(db, ward, profile, departments, citizens, roads)
+        seed_root_causes(db, groups, staff["roads@vmc.gov.in"])
         seed_history(db, ward, profile, departments, roads)
 
     print()

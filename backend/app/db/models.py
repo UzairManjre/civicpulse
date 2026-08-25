@@ -285,6 +285,15 @@ class Issue(UUIDPrimaryKey, Timestamped, Base):
         nullable=False,
     )
     root_cause_reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("app_user.id"))
+    #: The asset a confirmed root cause blames. This is what makes the
+    #: human-in-the-loop gate consequential rather than ceremonial: complaints
+    #: land on the road, but the drain underneath is what is actually broken.
+    #: Once staff confirm, that drain counts as faulted for scoring and what-if,
+    #: so the system can be asked "what happens if we fix the cause?" - which is
+    #: the entire point and is unanswerable while only ticketed nodes count.
+    root_cause_node_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("infra_node.id"), index=True
+    )
 
     # --- Flags --------------------------------------------------------------
     #: Same node resolved repeatedly - a systemic fault needing redesign, not

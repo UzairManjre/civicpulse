@@ -426,3 +426,58 @@ CITIZENS = [
     UserSpec("Rekha Pandya", "rekha@example.com", "citizen", is_verified=True),
     UserSpec("Tarun Gohil", "tarun@example.com", "citizen"),
 ]
+
+
+# --------------------------------------------------------------------------- #
+# Root causes
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class RootCauseSpec:
+    """A hypothesis attached to a cluster, and whether a human has signed it off.
+
+    The hero cluster ships CONFIRMED so the graph already reflects the real
+    fault - complaints sit on the road surface, but the drain beneath it is what
+    is broken, and only a confirmed cause moves that drain into the fault set.
+
+    The second ships PENDING on purpose: the confirm/reject gate is a live step
+    in the demo, and there has to be something left to confirm.
+    """
+
+    group: str
+    node_name: str
+    summary: str
+    explanation: str
+    confidence: float
+    verdict: str
+
+
+ROOT_CAUSES = [
+    RootCauseSpec(
+        group="rcdutt-drain",
+        node_name="Storm drain D-12 (Alkapuri)",
+        summary="Blocked storm drain D-12 saturating the road base",
+        explanation=(
+            "A pothole, standing water and a choked drain within 65 m of each other "
+            "on the same stretch match the drainage-failure pattern: water that "
+            "cannot leave undermines the road base until the surface fails. "
+            "Resurfacing alone will not hold - this stretch has already been "
+            "repaired three times in nine months."
+        ),
+        confidence=0.88,
+        verdict="confirmed",
+    ),
+    RootCauseSpec(
+        group="racecourse-feeder",
+        node_name="Power feeder PF-12 (Race Course)",
+        summary="Fault on power feeder PF-12 serving this stretch",
+        explanation=(
+            "Dead street lighting, a dark signal head at Chakli Circle and repeated "
+            "supply loss in adjacent buildings all began on the same night and all "
+            "depend on the same local feeder."
+        ),
+        confidence=0.74,
+        verdict="pending",
+    ),
+]
