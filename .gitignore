@@ -46,3 +46,7 @@ coverage/
 # Local uploads / scratch
 /uploads/
 /tmp/
+
+# Vite
+frontend/dist/
+frontend/.vite/

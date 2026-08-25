@@ -1,0 +1,154 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   CivicPulse design tokens
+
+   One rule governs this file: COLOUR IS DATA.
+
+   The interface is near-monochrome. Hue appears only where it carries
+   meaning a reader must act on - severity, SLA pressure, status, node health.
+   Nothing is coloured for decoration, and there is no brand accent, because a
+   brand accent competing with a severity scale is how a ward officer stops
+   trusting red.
+
+   Two shells, deliberately different densities. The citizen app is airy and
+   single-column: one person, one report, large targets. The ops console is
+   dense and tabular: one officer scanning forty issues. Same tokens, opposite
+   spacing.
+   ========================================================================== */
+
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+
+  /* --- Surfaces: warm neutral, low saturation ---------------------------- */
+  --color-canvas: oklch(98.4% 0.003 85);
+  --color-surface: oklch(100% 0 0);
+  --color-sunken: oklch(96.2% 0.004 85);
+  --color-line: oklch(90.5% 0.005 85);
+  --color-line-strong: oklch(83% 0.006 85);
+
+  /* --- Ink --------------------------------------------------------------- */
+  --color-ink: oklch(21% 0.008 85);
+  --color-ink-muted: oklch(48% 0.008 85);
+  --color-ink-faint: oklch(63% 0.007 85);
+  --color-ink-inverse: oklch(98% 0.003 85);
+
+  /* --- Severity: the only ramp allowed to shout -------------------------- */
+  /* Equal chroma and lightness, varying hue, so no tier looks louder than its
+     rank deserves. Critical alone breaks the pattern - it is meant to. */
+  --color-sev-low: oklch(62% 0.045 240);
+  --color-sev-medium: oklch(66% 0.12 85);
+  --color-sev-high: oklch(63% 0.16 45);
+  --color-sev-critical: oklch(55% 0.2 25);
+
+  --color-sev-low-bg: oklch(96% 0.02 240);
+  --color-sev-medium-bg: oklch(96.5% 0.04 85);
+  --color-sev-high-bg: oklch(96% 0.05 45);
+  --color-sev-critical-bg: oklch(95% 0.05 25);
+
+  /* --- SLA pressure ------------------------------------------------------ */
+  --color-sla-ok: oklch(60% 0.09 160);
+  --color-sla-due: oklch(66% 0.13 75);
+  --color-sla-breached: oklch(55% 0.2 25);
+
+  /* --- Status: deliberately quiet. Status is context, not alarm. --------- */
+  --color-status-open: oklch(55% 0.02 85);
+  --color-status-progress: oklch(58% 0.1 250);
+  --color-status-resolved: oklch(60% 0.09 160);
+  --color-status-verified: oklch(52% 0.1 160);
+
+  /* --- Graph: node health on the map ------------------------------------- */
+  --color-node-ok: oklch(72% 0.01 85);
+  --color-node-degraded: oklch(66% 0.13 75);
+  --color-node-faulted: oklch(55% 0.2 25);
+  --color-node-origin: oklch(30% 0.02 85);
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+}
+
+/* Ops console runs dark: officers work these screens for hours, and a dark
+   ground makes the severity ramp read harder without raising its saturation. */
+:root[data-shell="ops"] {
+  --color-canvas: oklch(19% 0.006 85);
+  --color-surface: oklch(22.5% 0.007 85);
+  --color-sunken: oklch(16.5% 0.006 85);
+  --color-line: oklch(29% 0.008 85);
+  --color-line-strong: oklch(38% 0.009 85);
+
+  --color-ink: oklch(95% 0.004 85);
+  --color-ink-muted: oklch(70% 0.008 85);
+  --color-ink-faint: oklch(55% 0.008 85);
+  --color-ink-inverse: oklch(19% 0.006 85);
+
+  --color-sev-low: oklch(70% 0.06 240);
+  --color-sev-medium: oklch(76% 0.13 85);
+  --color-sev-high: oklch(72% 0.16 45);
+  --color-sev-critical: oklch(70% 0.19 25);
+
+  --color-sev-low-bg: oklch(28% 0.03 240);
+  --color-sev-medium-bg: oklch(28% 0.05 85);
+  --color-sev-high-bg: oklch(28% 0.06 45);
+  --color-sev-critical-bg: oklch(29% 0.07 25);
+
+  --color-sla-ok: oklch(70% 0.1 160);
+  --color-sla-due: oklch(76% 0.13 75);
+  --color-sla-breached: oklch(70% 0.19 25);
+
+  --color-status-open: oklch(65% 0.02 85);
+  --color-status-progress: oklch(70% 0.11 250);
+  --color-status-resolved: oklch(72% 0.1 160);
+  --color-status-verified: oklch(78% 0.1 160);
+
+  --color-node-ok: oklch(45% 0.01 85);
+  --color-node-degraded: oklch(76% 0.13 75);
+  --color-node-faulted: oklch(70% 0.19 25);
+  --color-node-origin: oklch(95% 0.004 85);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    /* Ranked lists only align if figures do. */
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Every metric, reference and score is monospaced with tabular figures, so
+     columns line up and a number never reflows as it ticks. */
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "zero" 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-ink);
+    color: var(--color-ink-inverse);
+  }
+}
+
+@layer utilities {
+  /* Hairlines that survive a dark ground without turning into a glow. */
+  .rule {
+    border-color: var(--color-line);
+  }
+
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
