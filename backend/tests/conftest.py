@@ -29,7 +29,15 @@ def connection():
 
 @pytest.fixture
 def db(connection) -> Session:
-    """A session whose work is always rolled back."""
+    """A session whose work is always rolled back.
+
+    Any transaction another fixture left autobegun on this connection is closed
+    first - reads elsewhere in the suite would otherwise make begin() fail here,
+    and the failure points at the graph tests rather than at whoever left it
+    open.
+    """
+    if connection.in_transaction():
+        connection.rollback()
     transaction = connection.begin()
     session = Session(bind=connection, join_transaction_mode="create_savepoint")
     try:

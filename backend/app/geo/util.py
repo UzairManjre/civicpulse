@@ -90,6 +90,30 @@ def fuzz_for_public(
     )
 
 
+def clamp_into(point: Point, area, inset_m: float = 5.0) -> Point:
+    """Pull a point inside `area` if it has strayed outside.
+
+    Seeded reports are placed along a road and then pushed perpendicular to it
+    to sit on the pavement rather than the centreline. Where a road has been
+    clipped at the ward boundary that offset can land a metre or two outside,
+    which is invisible on a map and still wrong - a report filed outside the
+    ward it belongs to is a data error a reviewer would rightly pick at.
+    """
+    if area.contains(point):
+        return point
+    lat_deg, lng_deg = deg_per_metre(point.y)
+    # Nearest point on the boundary, then a small step further in.
+    boundary = area.exterior
+    nearest = boundary.interpolate(boundary.project(point))
+    centre = area.centroid
+    dx, dy = centre.x - nearest.x, centre.y - nearest.y
+    length = math.hypot(dx, dy) or 1.0
+    return Point(
+        nearest.x + (dx / length) * inset_m * lng_deg,
+        nearest.y + (dy / length) * inset_m * lat_deg,
+    )
+
+
 def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     """Great-circle distance in metres. For assertions and display, not queries."""
     r = 6_371_000.0

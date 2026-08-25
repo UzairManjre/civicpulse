@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
-from shapely.geometry import LineString, MultiLineString, Point
+from shapely.geometry import LineString, MultiLineString, Point, box
 from shapely.ops import unary_union
 
 log = logging.getLogger(__name__)
@@ -145,7 +145,9 @@ def _slug(name: str) -> str:
     return "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-")[:60]
 
 
-def build_from_osm(osm: dict) -> tuple[list[NodeSpec], list[EdgeSpec]]:
+def build_from_osm(
+    osm: dict, bbox: tuple[float, float, float, float] = VADODARA_WARD_BBOX
+) -> tuple[list[NodeSpec], list[EdgeSpec]]:
     """Turn the Overpass extract into road_segment and junction nodes plus edges.
 
     Ways are consolidated by name: OSM splits one road into dozens of ways at
@@ -156,6 +158,13 @@ def build_from_osm(osm: dict) -> tuple[list[NodeSpec], list[EdgeSpec]]:
     segments - which is what they physically are, and it gives the graph real
     landmark names instead of "junction 47".
     """
+    # Overpass returns each *whole* way that touches the bounding box, so a road
+    # crossing the boundary arrives with the part outside included. Left
+    # unclipped, that put junctions and seeded reports up to 700m outside the
+    # ward - a detail a reviewer checking the map would notice immediately.
+    south, west, north, east = bbox
+    ward_area = box(west, south, east, north)
+
     ways = [e for e in osm.get("elements", []) if e.get("type") == "way" and e.get("tags")]
     named = [w for w in ways if w["tags"].get("name")]
 
@@ -175,7 +184,9 @@ def build_from_osm(osm: dict) -> tuple[list[NodeSpec], list[EdgeSpec]]:
         ]
         if not lines:
             continue
-        merged = unary_union(lines)
+        merged = unary_union(lines).intersection(ward_area)
+        if merged.is_empty:
+            continue
         highway = members[0]["tags"].get("highway", "tertiary")
         ref = _slug(name)
 
@@ -192,6 +203,9 @@ def build_from_osm(osm: dict) -> tuple[list[NodeSpec], list[EdgeSpec]]:
                 attributes={"source": "osm", "osm_class": highway, "roundabout": True},
             )
         else:
+            merged = _lines_only(merged)
+            if merged is None:
+                continue
             roads[ref] = NodeSpec(
                 external_ref=f"osm:{ref}",
                 name=name,
@@ -296,6 +310,20 @@ def build_from_osm(osm: dict) -> tuple[list[NodeSpec], list[EdgeSpec]]:
         len(edges),
     )
     return nodes, edges
+
+
+def _lines_only(geom):
+    """Clipping can yield a GeometryCollection with stray points at the
+    boundary. Road nodes must stay line geometry for interpolation to work."""
+    if geom.geom_type in ("LineString", "MultiLineString"):
+        return geom if not geom.is_empty else None
+    if geom.geom_type == "GeometryCollection":
+        parts = [g for g in geom.geoms if g.geom_type in ("LineString", "MultiLineString")]
+        if not parts:
+            return None
+        merged = unary_union(parts)
+        return merged if not merged.is_empty else None
+    return None
 
 
 def _wkt_point(wkt: str) -> tuple[float, float]:

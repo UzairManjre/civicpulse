@@ -41,6 +41,7 @@ from app.db.enums import (
     Severity,
     UserRole,
     Visibility,
+    WorkOrderStatus,
 )
 from app.db.models import (
     AIResult,
@@ -55,9 +56,12 @@ from app.db.models import (
     TimelineEvent,
     User,
     Ward,
+    WorkOrder,
 )
 from app.db.session import SessionLocal
-from app.geo.util import fuzz_for_public, jitter, point_along
+from app.domain.ranking import refresh_open_issues
+from app.domain.severity import worst as worst_severity
+from app.geo.util import clamp_into, fuzz_for_public, jitter, point_along
 from app.profiles.definitions import PROFILES
 from app.profiles.schema import DomainProfileDef
 from app.seed import content
@@ -324,6 +328,8 @@ def seed_reports(
     nodes = [(nid, shapely_wkt.loads(w), t) for nid, w, t in node_rows]
 
     rng = random.Random(20260825)
+    south, west, north, east = VADODARA_WARD_BBOX
+    ward_area = box(west, south, east, north)
     grouped: dict[str, list[content.ReportSpec]] = {}
     singles: list[content.ReportSpec] = []
     for spec in content.ALL_REPORTS:
@@ -344,9 +350,21 @@ def seed_reports(
             continue
 
         category_def = profile.category(first.category)
-        severity = category_def.default_severity if category_def else Severity.MEDIUM
         dept_code = category_def.department if category_def else None
         department = departments.get(dept_code) if dept_code else None
+
+        # An issue is as severe as its worst report, and the SLA follows from
+        # that - so both are settled here, before the deadline is calculated.
+        severity = worst_severity(
+            [
+                (
+                    profile.category(spec.category).default_severity
+                    if profile.category(spec.category)
+                    else Severity.MEDIUM
+                )
+                for spec in batch
+            ]
+        )
 
         anchor = point_along(road, first.at, first.offset_m)
         node_id = _nearest_node(anchor, nodes)
@@ -364,9 +382,9 @@ def seed_reports(
             department_id=department.id if department else None,
             geom=geom_from_wkt(anchor.wkt),
             report_count=len(batch),
-            upvote_count=sum(s.upvotes for s in batch),
+            upvote_count=0,  # summed from the reports once they exist
             first_seen_at=opened,
-            sla_deadline=opened + timedelta(hours=profile.sla_hours.get(str(severity), 168)),
+            sla_deadline=opened + timedelta(hours=profile.sla_hours[str(severity)]),
             created_at=opened,
         )
         db.add(issue)
@@ -392,8 +410,13 @@ def seed_reports(
                 [c for c in citizens if c.is_verified] if spec.verified_reporter else citizens
             )
             spec_road = roads.get(spec.along_road, road)
-            precise = jitter(
-                point_along(spec_road, spec.at, spec.offset_m), 8.0, f"{spec.text[:20]}{report_seq}"
+            precise = clamp_into(
+                jitter(
+                    point_along(spec_road, spec.at, spec.offset_m),
+                    8.0,
+                    f"{spec.text[:20]}{report_seq}",
+                ),
+                ward_area,
             )
             filed = now() - timedelta(days=spec.days_ago)
             report_id = uuid.uuid4()
@@ -424,9 +447,16 @@ def seed_reports(
             db.add(report)
             db.flush()
 
-            for voter in rng.sample(citizens, min(spec.upvotes, len(citizens))):
-                if voter.id != reporter.id:
-                    db.add(ReportUpvote(report_id=report.id, user_id=voter.id, created_at=filed))
+            # Count what is actually inserted rather than what was asked for.
+            # A reporter cannot upvote their own report and there are only so
+            # many citizens, so the requested figure and the real one diverge -
+            # and a counter that disagrees with its own rows is worse than no
+            # counter, because every downstream number inherits the lie.
+            eligible = [c for c in citizens if c.id != reporter.id]
+            voters = rng.sample(eligible, min(spec.upvotes, len(eligible)))
+            for voter in voters:
+                db.add(ReportUpvote(report_id=report.id, user_id=voter.id, created_at=filed))
+            report.upvote_count = len(voters)
 
             db.add(
                 TimelineEvent(
@@ -441,6 +471,16 @@ def seed_reports(
                     created_at=filed,
                 )
             )
+
+    db.flush()
+    # Roll the real per-report totals up to their issues.
+    for issue_id in db.execute(select(Issue.id)).scalars().all():
+        total = db.execute(
+            select(func.coalesce(func.sum(Report.upvote_count), 0)).where(
+                Report.issue_id == issue_id
+            )
+        ).scalar_one()
+        db.get(Issue, issue_id).upvote_count = total
 
     db.commit()
     log.info("Seeded %d issues from %d reports", issue_seq, report_seq)
@@ -518,6 +558,149 @@ def _title_for(batch: list[content.ReportSpec], category_label: str) -> str:
     if len(batch) == 1:
         return f"{category_label} - {where}"
     return f"{category_label} and {len(batch) - 1} related report(s) - {where}"
+
+
+def seed_lifecycle(db: Session, staff: dict[str, User], departments: dict[str, Department]) -> None:
+    """Advance a realistic slice of the backlog through the status pipeline.
+
+    Seeding everything as `submitted` left the pipeline invisible: no work
+    orders, an empty field queue, a status filter with one value, and nothing
+    awaiting citizen verification - which is the step that most distinguishes
+    this from a system where the department closes its own tickets.
+
+    Issues are advanced by priority rank so the states land on the rows a
+    reviewer actually looks at, and deterministically so the demo is the same
+    every run.
+    """
+    ranked = (
+        db.execute(
+            select(Issue)
+            .where(Issue.status == IssueStatus.SUBMITTED)
+            .order_by(Issue.priority_score.desc(), Issue.reference)
+        )
+        .scalars()
+        .all()
+    )
+    if not ranked:
+        return
+
+    field_by_dept = {
+        u.department_id: u
+        for u in db.execute(select(User).where(User.role == UserRole.FIELD)).scalars().all()
+    }
+    officer_by_dept = {
+        u.department_id: u
+        for u in db.execute(select(User).where(User.role == UserRole.STAFF)).scalars().all()
+    }
+
+    # (index into the ranked list, target status)
+    plan = [
+        (1, IssueStatus.IN_PROGRESS),
+        (2, IssueStatus.ASSIGNED),
+        (3, IssueStatus.ACKNOWLEDGED),
+        (4, IssueStatus.ASSIGNED),
+        (5, IssueStatus.RESOLVED),  # awaiting the reporter's confirmation
+        (7, IssueStatus.ACKNOWLEDGED),
+    ]
+    order_seq = 0
+
+    for index, status in plan:
+        if index >= len(ranked):
+            continue
+        issue = ranked[index]
+        officer = officer_by_dept.get(issue.department_id)
+        acknowledged_at = (issue.first_seen_at or now()) + timedelta(hours=6)
+
+        issue.status = status
+        db.add(
+            TimelineEvent(
+                subject_type="issue",
+                subject_id=issue.id,
+                actor_type=ActorType.USER,
+                actor_id=officer.id if officer else None,
+                verb="issue.acknowledged",
+                summary="Acknowledged by the department",
+                visibility=Visibility.PUBLIC,
+                created_at=acknowledged_at,
+            )
+        )
+
+        if status == IssueStatus.ACKNOWLEDGED:
+            continue
+
+        # Assigned and beyond get an owner and a work order.
+        crew = field_by_dept.get(issue.department_id)
+        issue.assignee_id = crew.id if crew else (officer.id if officer else None)
+        order_seq += 1
+        assigned_at = acknowledged_at + timedelta(hours=4)
+        order = WorkOrder(
+            reference=f"WO-{order_seq:04d}",
+            issue_id=issue.id,
+            assignee_id=crew.id if crew else None,
+            status=WorkOrderStatus.OPEN,
+            instructions=(
+                f"Attend {issue.title}. Inspect the reported location, photograph the "
+                f"defect before and after works, and confirm the cause before repair."
+            ),
+            due_at=issue.sla_deadline,
+            created_at=assigned_at,
+        )
+        db.add(order)
+        db.add(
+            TimelineEvent(
+                subject_type="issue",
+                subject_id=issue.id,
+                actor_type=ActorType.USER,
+                actor_id=officer.id if officer else None,
+                verb="issue.assigned",
+                summary=f"Assigned to {crew.name if crew else 'the department'}",
+                payload={"work_order": order.reference},
+                visibility=Visibility.PUBLIC,
+                created_at=assigned_at,
+            )
+        )
+
+        if status == IssueStatus.IN_PROGRESS:
+            order.status = WorkOrderStatus.IN_PROGRESS
+            db.add(
+                TimelineEvent(
+                    subject_type="issue",
+                    subject_id=issue.id,
+                    actor_type=ActorType.USER,
+                    actor_id=crew.id if crew else None,
+                    verb="work_order.started",
+                    summary="Crew on site",
+                    visibility=Visibility.PUBLIC,
+                    created_at=assigned_at + timedelta(hours=20),
+                )
+            )
+
+        if status == IssueStatus.RESOLVED:
+            resolved_at = assigned_at + timedelta(hours=30)
+            order.status = WorkOrderStatus.DONE
+            order.resolution_note = "Defect repaired and site cleared."
+            # Photo proof is mandatory to resolve; its absence is itself a signal.
+            order.resolution_photo_url = f"/uploads/seed/proof-{order.reference.lower()}.jpg"
+            order.resolved_at = resolved_at
+            issue.resolved_at = resolved_at
+            db.add(
+                TimelineEvent(
+                    subject_type="issue",
+                    subject_id=issue.id,
+                    actor_type=ActorType.USER,
+                    actor_id=crew.id if crew else None,
+                    verb="issue.resolved",
+                    summary="Marked resolved with photo proof - awaiting the reporter",
+                    payload={"photo": order.resolution_photo_url},
+                    visibility=Visibility.PUBLIC,
+                    created_at=resolved_at,
+                )
+            )
+
+    db.commit()
+    log.info(
+        "Advanced %d issues through the pipeline, created %d work orders", len(plan), order_seq
+    )
 
 
 def seed_history(
@@ -611,6 +794,11 @@ def main() -> int:
         groups = seed_reports(db, ward, profile, departments, citizens, roads)
         seed_root_causes(db, groups, staff["roads@vmc.gov.in"])
         seed_history(db, ward, profile, departments, roads)
+        # Ranking first: the lifecycle plan advances issues by priority, so the
+        # states land on the rows a reviewer actually looks at.
+        refresh_open_issues(db)
+        seed_lifecycle(db, staff, departments)
+        refresh_open_issues(db)
 
     print()
     print("Seed complete.")

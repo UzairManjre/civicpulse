@@ -163,6 +163,7 @@ BACKGROUND = [
         "Jetalpur Road",
         0.35,
         1,
+        group="jetalpur-main",
         verified_reporter=True,
         upvotes=8,
     ),
@@ -172,6 +173,7 @@ BACKGROUND = [
         "Jetalpur Road",
         0.38,
         1,
+        group="jetalpur-main",
         upvotes=3,
     ),
     ReportSpec(
@@ -187,6 +189,7 @@ BACKGROUND = [
         "Jetalpur Road",
         0.45,
         12,
+        group="jetalpur-busstop",
     ),
     ReportSpec(
         "Small pothole coming up near Dinesh Mill turning.", "pothole", "Dinesh Mill Road", 0.5, 4
@@ -197,6 +200,7 @@ BACKGROUND = [
         "Vasna Road",
         0.55,
         1,
+        group="vasna-drain",
         verified_reporter=True,
         upvotes=14,
     ),
@@ -206,6 +210,7 @@ BACKGROUND = [
         "Vasna Road",
         0.58,
         2,
+        group="vasna-drain",
         upvotes=4,
     ),
     ReportSpec(
@@ -247,6 +252,7 @@ BACKGROUND = [
         "Jetalpur Road",
         0.46,
         15,
+        group="jetalpur-busstop",
     ),
 ]
 

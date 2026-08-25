@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # Same extensions as infra/postgres: PostGIS for geography, pgvector
+        # for duplicate ranking. Using the prebuilt image keeps CI fast; the
+        # extension check below fails loudly if it ever drifts from ours.
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_USER: civicpulse
+          POSTGRES_PASSWORD: civicpulse
+          POSTGRES_DB: civicpulse
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U civicpulse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+psycopg://civicpulse:civicpulse@localhost:5432/civicpulse
+      # CI has no GPU. Everything must pass on the deterministic path - which is
+      # the same guarantee the demo relies on when venue wifi fails.
+      AI_ENABLED: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install pgvector
+        run: |
+          docker exec $(docker ps -q --filter ancestor=postgis/postgis:17-3.5) \
+            bash -c "apt-get update -qq && apt-get install -y -qq postgresql-17-pgvector"
+
+      - name: Create extensions
+        run: |
+          PGPASSWORD=civicpulse psql -h localhost -U civicpulse -d civicpulse -c \
+            "CREATE EXTENSION IF NOT EXISTS postgis;
+             CREATE EXTENSION IF NOT EXISTS vector;
+             CREATE EXTENSION IF NOT EXISTS pg_trgm;
+             CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";"
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        working-directory: backend
+        run: |
+          ruff check app tools tests
+          ruff format --check app tools tests
+
+      - name: Migrate
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Check migrations match the models
+        working-directory: backend
+        run: alembic check
+
+      - name: Seed
+        working-directory: backend
+        # Uses the cached OSM extract, so CI never depends on Overpass.
+        run: python -m app.seed.seed --reset
+
+      - name: Rank
+        working-directory: backend
+        run: |
+          python -c "
+          from app.db.session import SessionLocal
+          from app.domain.ranking import refresh_open_issues
+          with SessionLocal() as db: refresh_open_issues(db)
+          "
+
+      - name: Data integrity audit
+        working-directory: backend
+        run: python -m tools.audit_data
+
+      - name: Tests
+        working-directory: backend
+        run: pytest tests -q
