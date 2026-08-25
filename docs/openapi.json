@@ -396,9 +396,131 @@
           "issues"
         ],
         "summary": "List Issues",
-        "description": "Ward Pulse. Default order is priority, which is blast-radius led.",
         "operationId": "list_issues_api_v1_issues_get",
         "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IssueStatus"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "severity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Severity"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "name": "is_recurring",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Recurring"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
           {
             "name": "sort",
             "in": "query",
@@ -408,6 +530,18 @@
               "default": "priority",
               "title": "Sort"
             }
+          },
+          {
+            "name": "open_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Hide verified/closed issues",
+              "default": true,
+              "title": "Open Only"
+            },
+            "description": "Hide verified/closed issues"
           },
           {
             "name": "limit",
@@ -505,7 +639,7 @@
           "issues"
         ],
         "summary": "Root Cause Verdict",
-        "description": "The human-in-the-loop gate. Rejection must not route the issue.",
+        "description": "The one human-in-the-loop gate.\n\nConfirming marks the implicated asset as faulted, which changes the ward's\npriority order and what-if results. Rejecting must leave both untouched.",
         "operationId": "root_cause_verdict_api_v1_issues__issue_id__root_cause_post",
         "parameters": [
           {
@@ -665,7 +799,7 @@
           "issues"
         ],
         "summary": "Verify Issue",
-        "description": "Citizen-verified closure. Staff cannot call this.",
+        "description": "Citizen-verified closure. Staff cannot call this - a department marking\nits own work complete is the loop this product exists to close.",
         "operationId": "verify_issue_api_v1_issues__issue_id__verify_post",
         "parameters": [
           {
@@ -754,6 +888,34 @@
               ],
               "title": "Type"
             }
+          },
+          {
+            "name": "ward_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ward Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "default": 500,
+              "title": "Limit"
+            }
           }
         ],
         "responses": {
@@ -767,6 +929,48 @@
                     "$ref": "#/components/schemas/NodeOut"
                   },
                   "title": "Response List Nodes Api V1 Nodes Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/nodes/what-if": {
+      "post": {
+        "tags": [
+          "infrastructure"
+        ],
+        "summary": "What If",
+        "description": "Fix these assets; what happens to the ward's bottleneck score?\n\nNot a forecast - it reports what is downstream of a fault now and what stops\nbeing downstream once that fault is cleared. Everything is derived from\npresent state, so there is no training data to defend.",
+        "operationId": "what_if_api_v1_nodes_what_if_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfOut"
                 }
               }
             }
@@ -833,7 +1037,7 @@
           "infrastructure"
         ],
         "summary": "Subgraph",
-        "description": "Everything downstream of a faulted node, for the map overlay.",
+        "description": "Everything downstream of a faulted asset, ready to draw.\n\nThis is what makes the dependency reasoning visible rather than a number\ninside a scoring function. Without it the console looks like a ticketing\napp with an unexplained priority column.",
         "operationId": "subgraph_api_v1_nodes__node_id__subgraph_get",
         "parameters": [
           {
@@ -866,47 +1070,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SubgraphOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/nodes/what-if": {
-      "post": {
-        "tags": [
-          "infrastructure"
-        ],
-        "summary": "What If",
-        "operationId": "what_if_api_v1_nodes_what_if_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WhatIfIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WhatIfOut"
                 }
               }
             }

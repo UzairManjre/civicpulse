@@ -19,6 +19,9 @@ import uuid
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.api.v1 import schemas as s
+from app.api.v1.config import router as config_router
+from app.api.v1.issues import router as issues_router
+from app.api.v1.nodes import router as nodes_router
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -56,20 +59,6 @@ async def personas() -> list[s.UserOut]:
 
 
 # --------------------------------------------------------------------------- #
-config = APIRouter(prefix="/config", tags=["config"])
-
-
-@config.get("/profile", response_model=s.ProfileOut)
-async def get_profile() -> s.ProfileOut:
-    raise _todo("core", "active domain profile")
-
-
-@config.post("/profile", response_model=s.ProfileOut)
-async def switch_profile(payload: s.SwitchProfileIn) -> s.ProfileOut:
-    raise _todo("core", "profile switch")
-
-
-# --------------------------------------------------------------------------- #
 reports = APIRouter(prefix="/reports", tags=["reports"])
 
 
@@ -102,77 +91,6 @@ async def get_report(report_id: uuid.UUID) -> s.ReportOut:
 async def upvote(report_id: uuid.UUID) -> s.ReportOut:
     """One per user per report; verified accounts weigh more."""
     raise _todo("core", "upvote")
-
-
-# --------------------------------------------------------------------------- #
-issues = APIRouter(prefix="/issues", tags=["issues"])
-
-
-@issues.get("", response_model=s.Page[s.IssueRowOut])
-async def list_issues(
-    sort: str = Query("priority"),
-    limit: int = Query(50, le=200),
-    offset: int = Query(0, ge=0),
-) -> s.Page[s.IssueRowOut]:
-    """Ward Pulse. Default order is priority, which is blast-radius led."""
-    raise _todo("core", "ranked worklist")
-
-
-@issues.get("/{issue_id}", response_model=s.IssueDetailOut)
-async def get_issue(issue_id: uuid.UUID) -> s.IssueDetailOut:
-    raise _todo("core", "issue detail")
-
-
-@issues.post("/{issue_id}/root-cause", response_model=s.IssueDetailOut)
-async def root_cause_verdict(
-    issue_id: uuid.UUID, payload: s.RootCauseVerdictIn
-) -> s.IssueDetailOut:
-    """The human-in-the-loop gate. Rejection must not route the issue."""
-    raise _todo("core", "root cause confirm/reject")
-
-
-@issues.post("/{issue_id}/assign", response_model=s.IssueDetailOut)
-async def assign_issue(issue_id: uuid.UUID, payload: s.AssignIn) -> s.IssueDetailOut:
-    raise _todo("core", "assignment and co-ownership")
-
-
-@issues.post("/{issue_id}/status", response_model=s.IssueDetailOut)
-async def change_status(issue_id: uuid.UUID, payload: s.StatusChangeIn) -> s.IssueDetailOut:
-    raise _todo("core", "status transition")
-
-
-@issues.post("/{issue_id}/verify", response_model=s.IssueDetailOut)
-async def verify_issue(issue_id: uuid.UUID, payload: s.VerifyIn) -> s.IssueDetailOut:
-    """Citizen-verified closure. Staff cannot call this."""
-    raise _todo("core", "citizen verification")
-
-
-# --------------------------------------------------------------------------- #
-nodes = APIRouter(prefix="/nodes", tags=["infrastructure"])
-
-
-@nodes.get("", response_model=list[s.NodeOut])
-async def list_nodes(
-    bbox: str | None = Query(None, description="south,west,north,east"),
-    type: str | None = None,
-) -> list[s.NodeOut]:
-    raise _todo("core", "node list for the map")
-
-
-@nodes.get("/{node_id}", response_model=s.Node360Out)
-async def node_360(node_id: uuid.UUID) -> s.Node360Out:
-    raise _todo("core", "Node 360")
-
-
-@nodes.get("/{node_id}/subgraph", response_model=s.SubgraphOut)
-async def subgraph(node_id: uuid.UUID, max_hops: int = Query(4, ge=1, le=6)) -> s.SubgraphOut:
-    """Everything downstream of a faulted node, for the map overlay."""
-    raise _todo("core", "dependency subgraph")
-
-
-@nodes.post("/what-if", response_model=s.WhatIfOut)
-async def what_if(payload: s.WhatIfIn) -> s.WhatIfOut:
-    raise _todo("core", "what-if fix simulation")
 
 
 # --------------------------------------------------------------------------- #
@@ -236,5 +154,7 @@ async def accountability() -> s.AccountabilityOut:
     raise _todo("backend", "accountability statistics")
 
 
-for r in (auth, config, reports, issues, nodes, projects, work_orders, public):
+# Real implementations live in their own modules; the rest remain stubs that
+# return 501 naming the owning track.
+for r in (auth, config_router, reports, issues_router, nodes_router, projects, work_orders, public):
     api_router.include_router(r)
