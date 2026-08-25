@@ -1,0 +1,40 @@
+[project]
+name = "civicpulse-api"
+version = "0.1.0"
+description = "CivicPulse backend - civic issue clustering and dependency-graph prioritisation"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.118",
+    "uvicorn[standard]>=0.38",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "geoalchemy2>=0.16",
+    "pgvector>=0.3.6",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "pyjwt>=2.10",
+    "bcrypt>=4.2",
+    "httpx>=0.28",
+    "python-multipart>=0.0.20",
+    "shapely>=2.0",
+    "pillow>=11.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.8",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]  # FastAPI Depends() in defaults is the documented pattern
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

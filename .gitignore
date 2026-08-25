@@ -3,6 +3,16 @@
 # Remove this line if you want them versioned publicly.
 docs/source/
 
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+backend/var/
+
 # Node
 node_modules/
 .next/
